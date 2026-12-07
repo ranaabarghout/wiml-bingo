@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiML Atlanta Bingo</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; font-family: system-ui, sans-serif; background: #f7f7fb; color: #1c2340; text-align: center; }
+  h1 { font-size: 22px; margin: 6px 0; color: #2f4a7f; }
+  p { font-size: 14px; margin: 6px 0 10px; }
+  #grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-width: 520px; margin: 0 auto; }
+  #grid button { min-height: 86px; padding: 1px; border: 1px solid #c9c6e0; border-radius: 8px; background: #fff; color: inherit; font: 10px/1.25 system-ui, sans-serif; overflow-wrap: break-word; }
+  #grid button.done { background: #6f5aa8; border-color: #6f5aa8; color: #fff; }
+  #grid b { display: block; margin-top: 3px; }
+  #banner { display: none; margin: 10px auto; padding: 12px; max-width: 520px; border-radius: 10px; background: #ffe58a; font-weight: bold; }
+  #overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); padding: 20px; align-items: center; justify-content: center; }
+  form { background: #fff; border-radius: 12px; padding: 16px; width: 100%; max-width: 340px; }
+  input { width: 100%; font-size: 16px; padding: 10px; margin: 8px 0; border: 1px solid #999; border-radius: 8px; }
+  form button, #reset { font-size: 15px; padding: 9px 14px; margin: 4px; border-radius: 8px; border: 1px solid #6f5aa8; background: #fff; color: #4b3a80; }
+  form button[type=submit] { background: #6f5aa8; color: #fff; }
+  #error { color: #b00020; font-size: 13px; min-height: 16px; }
+</style>
+</head>
+<body>
+<h1>WiML Atlanta Bingo</h1>
+<p><b>Find someone who…</b> Tap a square and add their first name. A different person for each square!</p>
+<div id="banner">BINGO! Well done! Make sure you get the contact info of some of the people you met today 🙂</div>
+<div id="grid"></div>
+<p><button id="reset">Start over</button></p>
+<div id="overlay">
+  <form id="form">
+    <div id="question"></div>
+    <input id="name" placeholder="Their first name" autocomplete="off" maxlength="30">
+    <div id="error"></div>
+    <button type="submit">Save</button>
+    <button type="button" id="clear">Clear square</button>
+    <button type="button" id="cancel">Cancel</button>
+  </form>
+</div>
+<script>
+const PROMPTS = [
+  "is at their first WiML", "has attended WiML before", "has organized a community event",
+  "found a mentor through a community", "is the only ML person in their lab or team",
+  "started a reading group", "built a collaboration online", "took an unusual path into ML",
+  "is at a Southeast institution", "works on evals or benchmarks", "works on optimization or theory",
+  "works on generative models", "works on efficient ML", "works on NLP", "works on responsible AI",
+  "is on the academic job market", "wants an industry job or internship", "is presenting at NeurIPS",
+  "had a paper rejected, then accepted", "uses ML for science or health", "can recommend a recent paper",
+  "can recommend food in Atlanta", "traveled over 1,000 miles to be here", "can introduce you to someone"
+];
+const KEY = "wiml-bingo-2026";
+const FREE = 12;
+const $ = id => document.getElementById(id);
+
+function newCard() {
+  const order = PROMPTS.slice();
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  order.splice(FREE, 0, "FREE: I said hi to someone new!");
+  return { order, names: {} };
+}
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (saved && saved.order.length === 25) return saved;
+  } catch (e) {}
+  return newCard();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(card)); } catch (e) {} }
+
+let card = load();
+let current = null;
+const done = i => i === FREE || Boolean(card.names[i]);
+
+function hasBingo() {
+  const lines = [[0,6,12,18,24], [4,8,12,16,20]];
+  for (let i = 0; i < 5; i++) {
+    lines.push([0,1,2,3,4].map(k => i * 5 + k), [0,1,2,3,4].map(k => k * 5 + i));
+  }
+  return lines.some(line => line.every(done));
+}
+function render() {
+  $("grid").replaceChildren(...card.order.map((text, i) => {
+    const square = document.createElement("button");
+    square.textContent = text;
+    if (done(i)) square.className = "done";
+    if (card.names[i]) {
+      const who = document.createElement("b");
+      who.textContent = card.names[i];
+      square.append(who);
+    }
+    if (i !== FREE) square.onclick = () => open(i);
+    return square;
+  }));
+  $("banner").style.display = hasBingo() ? "block" : "none";
+}
+function open(i) {
+  current = i;
+  $("question").textContent = "Find someone who " + card.order[i];
+  $("name").value = card.names[i] || "";
+  $("error").textContent = "";
+  $("overlay").style.display = "flex";
+  $("name").focus();
+}
+function close() { $("overlay").style.display = "none"; save(); render(); }
+
+$("form").onsubmit = event => {
+  event.preventDefault();
+  const name = $("name").value.trim();
+  if (!name) { $("error").textContent = "Add their name first."; return; }
+  const used = Object.entries(card.names).some(([i, n]) => Number(i) !== current && n.toLowerCase() === name.toLowerCase());
+  if (used) { $("error").textContent = "Already used. Find someone new (or add a last initial)."; return; }
+  card.names[current] = name;
+  close();
+};
+$("clear").onclick = () => { delete card.names[current]; close(); };
+$("cancel").onclick = close;
+$("reset").onclick = () => { if (confirm("Clear your card and start over?")) { card = newCard(); save(); render(); } };
+save();
+render();
+</script>
+</body>
+</html>
